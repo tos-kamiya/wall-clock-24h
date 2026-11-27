@@ -10,7 +10,7 @@
 
 - `pipx` でインストールし、`wall-clock-24h` コマンドで起動する PySide6 デスクトップアプリ
 - デスクトップの壁紙（ウィンドウの背後）に時計を表示する GNOME Shell 拡張 [gnome-shell-extension](gnome-shell-extension)
-- ブラウザで開いて使えるスタンドアロン版 [wall-clock-24h.html](wall-clock-24h.html)
+- ブラウザで開いて使えるスタンドアロン版 [wall-clock-24h.html](wall-clock-24h.html)（<https://tos-kamiya.github.io/wall-clock-24h/> でも公開しています）
 
 ## デスクトップアプリ
 
@@ -61,6 +61,10 @@ Wayland を使用している場合は、初回インストール後にいった
 Desktop Icons NG が有効な場合は、時計を手前に表示してから移動し、終わったら壁紙の上に戻してください。時計の上でスクロールすれば、好みのサイズに調整できます。
 
 GNOME Shell 45〜50 に対応しています。
+
+## ブラウザ版
+
+ブラウザ版は <https://tos-kamiya.github.io/wall-clock-24h/> で動きます。中身は [wall-clock-24h.html](wall-clock-24h.html) と同じで、`main` でこのファイルを変更して push すると GitHub Pages に公開されます。
 
 ## ライセンス
 

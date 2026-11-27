@@ -10,7 +10,7 @@ This repository contains three editions:
 
 - the PySide6 desktop application, installed with `pipx` and launched as `wall-clock-24h`;
 - the GNOME Shell desktop widget in [gnome-shell-extension](gnome-shell-extension);
-- the standalone browser version in [wall-clock-24h.html](wall-clock-24h.html). Open that file in a browser.
+- the standalone browser version in [wall-clock-24h.html](wall-clock-24h.html). Open that file in a browser, or use the copy published at <https://tos-kamiya.github.io/wall-clock-24h/>.
 
 ## Desktop application
 
@@ -61,6 +61,10 @@ The panel menu (clock icon in the tray) can:
 Use the front layer to move it when Desktop Icons NG is enabled; switch back afterward so it sits on the wallpaper again. You can still scroll on the clock for a custom size.
 
 The extension supports GNOME Shell 45–50.
+
+## Browser version
+
+The browser version runs at <https://tos-kamiya.github.io/wall-clock-24h/>. It is the same page as [wall-clock-24h.html](wall-clock-24h.html); pushing changes to that file on `main` publishes it to GitHub Pages.
 
 ## License
 
