@@ -14,6 +14,9 @@ from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QToolButton, QWi
 from .__about__ import __version__
 
 _WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+# Seconds over which the dial cross-fades between the morning (0-11) and
+# afternoon (12-23) faces at noon and midnight.
+_FACE_FADE_SECONDS = 0.5
 _SIZE_PRESETS = {
     "S": 280,
     "M": 400,
@@ -23,6 +26,39 @@ _SIZE_PRESETS = {
 
 def _format_date(now: datetime) -> str:
     return f"{now:%m/%d}({_WEEKDAYS[now.weekday()]})"
+
+
+def _face_fade(now: datetime) -> float:
+    """Return how far the dial is into its noon/midnight switch (0.0 to 1.0).
+
+    Outside the first few seconds after 0:00 and 12:00 this is 1.0, meaning
+    the current face is shown fully.
+    """
+    if now.hour % 12 != 0 or now.minute != 0:
+        return 1.0
+    t = (now.second + now.microsecond / 1_000_000) / _FACE_FADE_SECONDS
+    if t >= 1.0:
+        return 1.0
+    return t * t * (3 - 2 * t)  # smoothstep easing
+
+
+def _ring_gradient(center: QPointF, afternoon: bool) -> QConicalGradient:
+    # Qt's conical gradient is reversed relative to CSS.  The .75 point
+    # corresponds to 3 o'clock.  Keep 12--15 (afternoon) or 0--3
+    # (morning) flat, and only grade the remaining 3-to-12 segment.
+    gradient = QConicalGradient(center, 90)
+    if afternoon:
+        gradient.setColorAt(0.0, QColor("#dddddd"))
+        gradient.setColorAt(0.74, QColor("#ffffff"))
+        gradient.setColorAt(0.76, QColor("#ffffff"))
+        gradient.setColorAt(1.0, QColor("#ffffff"))
+    else:
+        gradient.setColorAt(0.0, QColor("#ffffff"))
+        gradient.setColorAt(0.74, QColor("#dddddd"))
+        gradient.setColorAt(0.76, QColor("#dddddd"))
+        gradient.setColorAt(0.999, QColor("#dddddd"))
+        gradient.setColorAt(1.0, QColor("#ffffff"))
+    return gradient
 
 
 class WallClock(QWidget):
@@ -135,27 +171,19 @@ class WallClock(QWidget):
         gradient_radius = radius - side * 0.012
 
         afternoon = now.hour >= 12
-        # Qt's conical gradient is reversed relative to CSS.  The .75 point
-        # corresponds to 3 o'clock.  Keep 12--15 (afternoon) or 0--3
-        # (morning) flat, and only grade the remaining 3-to-12 segment.
-        gradient = QConicalGradient(center, 90)
-        if afternoon:
-            gradient.setColorAt(0.0, QColor("#dddddd"))
-            gradient.setColorAt(0.74, QColor("#ffffff"))
-            gradient.setColorAt(0.76, QColor("#ffffff"))
-            gradient.setColorAt(1.0, QColor("#ffffff"))
-        else:
-            gradient.setColorAt(0.0, QColor("#ffffff"))
-            gradient.setColorAt(0.74, QColor("#dddddd"))
-            gradient.setColorAt(0.76, QColor("#dddddd"))
-            gradient.setColorAt(0.999, QColor("#dddddd"))
-            gradient.setColorAt(1.0, QColor("#ffffff"))
-
+        fade = _face_fade(now)
         dial = QRectF(center.x() - gradient_radius, center.y() - gradient_radius,
                       2 * gradient_radius, 2 * gradient_radius)
-        painter.setBrush(gradient)
         painter.setPen(Qt.PenStyle.NoPen)
+        if fade < 1.0:
+            # Paint the previous face first, then fade the new one in on top.
+            painter.setBrush(_ring_gradient(center, not afternoon))
+            painter.drawEllipse(dial)
+        painter.save()
+        painter.setOpacity(fade)
+        painter.setBrush(_ring_gradient(center, afternoon))
         painter.drawEllipse(dial)
+        painter.restore()
 
         painter.setBrush(QColor("#ffffff"))
         painter.setPen(Qt.PenStyle.NoPen)
@@ -186,7 +214,11 @@ class WallClock(QWidget):
                                    radius * 0.048, radius * 0.048))
 
         # Keep labels above the hands so they remain legible.
-        self._draw_labels(painter, center, gradient_radius, now.hour)
+        if fade < 1.0:
+            # The outgoing face keeps its last hour (11 or 23) highlighted.
+            self._draw_labels(painter, center, gradient_radius, not afternoon,
+                              (now.hour + 23) % 24, 1.0 - fade)
+        self._draw_labels(painter, center, gradient_radius, afternoon, now.hour, fade)
 
         date_font = QFont("Monospace")
         date_font.setStyleHint(QFont.StyleHint.TypeWriter)
@@ -258,11 +290,15 @@ class WallClock(QWidget):
         painter.drawText(rect, alignment, text)
 
     @staticmethod
-    def _draw_labels(painter: QPainter, center: QPointF, radius: float, hour: int) -> None:
+    def _draw_labels(painter: QPainter, center: QPointF, radius: float, afternoon: bool,
+                     hour: int, opacity: float = 1.0) -> None:
+        if opacity <= 0.0:
+            return
+        painter.save()
+        painter.setOpacity(opacity)
         font = QFont("Monospace")
         font.setStyleHint(QFont.StyleHint.TypeWriter)
         font.setPixelSize(max(24, round(radius * 0.108 * 1.44)))
-        afternoon = hour >= 12
         # Move the labels 5% outward from their current position, returning
         # them to the original HTML-aligned radius.
         label_radius = radius * 0.74
@@ -281,6 +317,7 @@ class WallClock(QWidget):
                 QColor("#111820" if displayed == hour else "#434a52"),
                 max(2.0, radius * 0.010)
             )
+        painter.restore()
 
     @staticmethod
     def _draw_hand(painter: QPainter, center: QPointF, length: float, width: float,

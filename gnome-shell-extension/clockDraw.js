@@ -17,6 +17,9 @@ const LABEL_ACTIVE = hexToRgb('#111820');
 const TIMEZONE = hexToRgb('#b4b8bc');
 const DATE = hexToRgb('#434a52');
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+// Seconds over which the dial cross-fades between the morning (0-11) and
+// afternoon (12-23) faces at noon and midnight.
+const FACE_FADE_SECONDS = 0.5;
 
 function hexToRgb(hex) {
     const n = parseInt(hex.slice(1), 16);
@@ -40,6 +43,66 @@ function ringColor(t, afternoon) {
     if (t <= 0.25)
         return GRAY;
     return lerpColor(GRAY, WHITE, (t - 0.25) / 0.75);
+}
+
+// How far the dial is into its noon/midnight switch (0 to 1); 1 outside it.
+function faceFade(now) {
+    if (now.hour % 12 !== 0 || now.minute !== 0)
+        return 1;
+    const t = now.second / FACE_FADE_SECONDS;
+    if (t >= 1)
+        return 1;
+    return t * t * (3 - 2 * t); // smoothstep easing
+}
+
+function drawRing(cr, cx, cy, gradientRadius, afternoon) {
+    const steps = 180;
+    for (let i = 0; i < steps; i++) {
+        const t0 = i / steps;
+        const t1 = (i + 1) / steps + 0.5 / steps;
+        const a0 = (t0 * 360 - 90) * Math.PI / 180;
+        const a1 = (t1 * 360 - 90) * Math.PI / 180;
+        setSourceRgb(cr, ringColor(t0, afternoon));
+        cr.moveTo(cx, cy);
+        cr.lineTo(cx + Math.cos(a0) * gradientRadius, cy + Math.sin(a0) * gradientRadius);
+        cr.lineTo(cx + Math.cos(a1) * gradientRadius, cy + Math.sin(a1) * gradientRadius);
+        cr.closePath();
+        cr.fill();
+    }
+}
+
+function drawLabels(cr, cx, cy, radius, gradientRadius, afternoon, hour) {
+    const labelRadius = gradientRadius * 0.74;
+    const labelSize = Math.max(24, radius * 0.108 * 1.44);
+    for (let index = 0; index < 12; index++) {
+        const angle = (index * 30 - 90) * Math.PI / 180;
+        const displayed = afternoon ? index + 12 : index;
+        const active = displayed === hour;
+        drawOutlinedText(
+            cr,
+            String(displayed),
+            cx + Math.cos(angle) * labelRadius,
+            cy + Math.sin(angle) * labelRadius,
+            labelSize,
+            active ? LABEL_ACTIVE : LABEL,
+            Math.max(2, radius * 0.010),
+            active ? Pango.Weight.BOLD : Pango.Weight.NORMAL
+        );
+    }
+}
+
+// Run draw() into an offscreen group and composite it at the given opacity.
+function withOpacity(cr, alpha, draw) {
+    if (alpha <= 0)
+        return;
+    if (alpha >= 1) {
+        draw();
+        return;
+    }
+    cr.pushGroup();
+    draw();
+    cr.popGroupToSource();
+    cr.paintWithAlpha(alpha);
 }
 
 function roundedRect(cr, x, y, width, height, radius) {
@@ -143,19 +206,10 @@ export function drawClock(cr, width, height, now, {showSeconds = true, showTimez
     setSourceRgb(cr, FRAME_EDGE);
     cr.stroke();
 
-    const steps = 180;
-    for (let i = 0; i < steps; i++) {
-        const t0 = i / steps;
-        const t1 = (i + 1) / steps + 0.5 / steps;
-        const a0 = (t0 * 360 - 90) * Math.PI / 180;
-        const a1 = (t1 * 360 - 90) * Math.PI / 180;
-        setSourceRgb(cr, ringColor(t0, afternoon));
-        cr.moveTo(cx, cy);
-        cr.lineTo(cx + Math.cos(a0) * gradientRadius, cy + Math.sin(a0) * gradientRadius);
-        cr.lineTo(cx + Math.cos(a1) * gradientRadius, cy + Math.sin(a1) * gradientRadius);
-        cr.closePath();
-        cr.fill();
-    }
+    const fade = faceFade(now);
+    if (fade < 1)
+        drawRing(cr, cx, cy, gradientRadius, !afternoon);
+    withOpacity(cr, fade, () => drawRing(cr, cx, cy, gradientRadius, afternoon));
 
     cr.setSourceRGB(1, 1, 1);
     cr.arc(cx, cy, faceRadius, 0, 2 * Math.PI);
@@ -193,23 +247,13 @@ export function drawClock(cr, width, height, now, {showSeconds = true, showTimez
     cr.setSourceRGB(1, 1, 1);
     cr.stroke();
 
-    const labelRadius = gradientRadius * 0.74;
-    const labelSize = Math.max(24, radius * 0.108 * 1.44);
-    for (let index = 0; index < 12; index++) {
-        const angle = (index * 30 - 90) * Math.PI / 180;
-        const displayed = afternoon ? index + 12 : index;
-        const active = displayed === now.hour;
-        drawOutlinedText(
-            cr,
-            String(displayed),
-            cx + Math.cos(angle) * labelRadius,
-            cy + Math.sin(angle) * labelRadius,
-            labelSize,
-            active ? LABEL_ACTIVE : LABEL,
-            Math.max(2, radius * 0.010),
-            active ? Pango.Weight.BOLD : Pango.Weight.NORMAL
-        );
+    if (fade < 1) {
+        // The outgoing face keeps its last hour (11 or 23) highlighted.
+        withOpacity(cr, 1 - fade, () => drawLabels(
+            cr, cx, cy, radius, gradientRadius, !afternoon, (now.hour + 23) % 24));
     }
+    withOpacity(cr, fade, () => drawLabels(
+        cr, cx, cy, radius, gradientRadius, afternoon, now.hour));
 
     drawOutlinedText(
         cr,

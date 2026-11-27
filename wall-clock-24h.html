@@ -50,13 +50,39 @@
       inset 0 0 0 7px #fafafa;
   }
 
-  .clock::before {
-    content: "";
+  /* Morning and afternoon faces are both on the page; switching between
+     them at noon and midnight cross-fades their opacity. */
+  .clock {
+    --face-fade: 0.5s;
+  }
+
+  .ring {
     position: absolute;
     inset: 1.2%;
     border-radius: 50%;
-    background: var(--dial-background, #ffffff);
     pointer-events: none;
+  }
+
+  /* The 12–15 or 0–3 quarter stays flat; only the 3-to-12 segment carries
+     the gradient. */
+  .ring.am {
+    background: conic-gradient(from 0deg, #dddddd 0deg, #dddddd 90deg, #ffffff 360deg);
+  }
+
+  .ring.pm {
+    background: conic-gradient(from 0deg, #ffffff 0deg, #ffffff 90deg, #dddddd 360deg);
+  }
+
+  .face {
+    opacity: 0;
+  }
+
+  .face.shown {
+    opacity: 1;
+  }
+
+  .clock.animate .face {
+    transition: opacity var(--face-fade) ease-in-out;
   }
 
 
@@ -226,6 +252,8 @@
 </head>
 <body>
   <main class="clock" id="clock" aria-label="24-hour analog wall clock">
+    <div class="ring am face" id="ringAm"></div>
+    <div class="ring pm face" id="ringPm"></div>
     <div class="dial-center"></div>
     <div class="date" id="dateLabel"></div>
     <div class="brand" id="timezoneLabel">UTC</div>
@@ -247,26 +275,32 @@
   const timezoneLabel = document.getElementById("timezoneLabel");
   const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+  const ringAm = document.getElementById("ringAm");
+  const ringPm = document.getElementById("ringPm");
+  const dialCenter = clock.querySelector(".dial-center");
+
   // 外周の60目盛り
   for (let i = 0; i < 60; i++) {
     const tick = document.createElement("div");
     tick.className = "tick" + (i % 5 === 0 ? " major" : "");
     tick.style.transform = `rotate(${i * 6}deg)`;
-    clock.insertBefore(tick, clock.firstChild);
+    clock.insertBefore(tick, dialCenter);
   }
 
   // 短針の先付近に12個の時刻数字を表示する。
-  // 午前中は 0〜11、午後は 12〜23 に切り替える。
-  const hourLabels = [];
+  // 午前用 0〜11 と午後用 12〜23 の2組を重ねておき、
+  // 正午と0時に不透明度のトランジションで切り替える。
+  const amLabels = [];
+  const pmLabels = [];
   for (let h = 0; h < 12; h++) {
     const angle = h * 30;
-    const label = makeHourLabel(h, angle, 37);
-    hourLabels.push(label);
+    amLabels.push(makeHourLabel(h, angle, 37));
+    pmLabels.push(makeHourLabel(h + 12, angle, 37));
   }
 
   function makeHourLabel(value, angleDeg, radiusPercent) {
     const el = document.createElement("div");
-    el.className = "hour-number";
+    el.className = "hour-number face";
     el.textContent = String(value);
 
     const angle = (angleDeg - 90) * Math.PI / 180;
@@ -282,19 +316,23 @@
   function updateHourLabels(hour24) {
     const afternoon = hour24 >= 12;
 
+    // The hidden face keeps its last hour (11 or 23) highlighted, so the
+    // outgoing face does not change while it fades out.
+    const amActive = afternoon ? 11 : hour24;
+    const pmActive = afternoon ? hour24 - 12 : 11;
     for (let i = 0; i < 12; i++) {
-      const displayedHour = afternoon ? i + 12 : i;
-      hourLabels[i].textContent = String(displayedHour);
-      hourLabels[i].classList.toggle("active", displayedHour === hour24);
+      amLabels[i].classList.toggle("active", i === amActive);
+      pmLabels[i].classList.toggle("active", i === pmActive);
     }
 
-    // Dial decoration: the 12–15 or 0–3 quarter stays flat, and only the
-    // 3-to-12 segment carries the gradient.
-    const dialBackground = afternoon
-      ? "conic-gradient(from 0deg, #ffffff 0deg, #ffffff 90deg, #dddddd 360deg)"
-      : "conic-gradient(from 0deg, #dddddd 0deg, #dddddd 90deg, #ffffff 360deg)";
-
-    clock.style.setProperty("--dial-background", dialBackground);
+    for (const el of [ringAm, ...amLabels]) {
+      el.classList.toggle("shown", !afternoon);
+      el.setAttribute("aria-hidden", String(afternoon));
+    }
+    for (const el of [ringPm, ...pmLabels]) {
+      el.classList.toggle("shown", afternoon);
+      el.setAttribute("aria-hidden", String(!afternoon));
+    }
   }
 
   function formatDate(now) {
@@ -336,6 +374,10 @@
     const currentHour = now.getHours();
     if (currentHour !== lastHour) {
       updateHourLabels(currentHour);
+      if (lastHour === -1) {
+        // Show the initial face without a fade, then enable transitions.
+        requestAnimationFrame(() => clock.classList.add("animate"));
+      }
       lastHour = currentHour;
     }
 
